@@ -13,6 +13,8 @@ Exemplo: docker exec -ti app-matic sh -c "php artisan make:model Models/ItemAten
 php artisan make:controller APP\$NOME_CONTROLLER --resource
 Exemplo: docker exec -ti app-matic sh -c "php artisan make:controller AppVendas/SelecionarFormaVendaController"
 
+php artisan make:controller HomeController
+
 - Criar um Seed
 php artisan make:seeder $NOME_SEEDER
 Exemplo: docker exec -ti app-matic sh -c "php artisan make:seeder AgendasTableSeeder"
