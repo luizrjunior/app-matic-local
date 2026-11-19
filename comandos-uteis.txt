@@ -1,0 +1,83 @@
+- Criar um Migrate
+php artisan make:migration $NOME_MIGRATE
+
+- Adicionar Coluna na Tabela com Migrate
+php artisan make:migration add_paid_to_users_table --table=users
+php artisan make:migration add_vencimento_to_produtos_table --table=produtos
+
+- Criar um Model com Migrate
+php artisan make:model Models\$NOME_MODEL -m
+Exemplo: docker exec -ti app-matic sh -c "php artisan make:model Models/ItemAtendimento -m"
+
+- Criar um Controller com Recusros
+php artisan make:controller APP\$NOME_CONTROLLER --resource
+Exemplo: docker exec -ti app-matic sh -c "php artisan make:controller AppVendas/SelecionarFormaVendaController"
+
+- Criar um Seed
+php artisan make:seeder $NOME_SEEDER
+Exemplo: docker exec -ti app-matic sh -c "php artisan make:seeder AgendasTableSeeder"
+
+- Levantar o ambiente com Docker
+docker-compose up -d
+
+- Parar o ambiente
+docker-compose stop
+
+- Matar os containers do projeto
+docker-compose down
+
+- Entrar no Container:
+docker exec -ti app-matic bash
+
+- Instalar dependencias do Composer:
+docker exec -ti app-matic sh -c "composer install"
+
+- Gerar chave do App:
+docker exec -ti app-matic sh -c "php artisan key:generate"
+
+- Gerar autoload da aplicação
+docker exec -ti app-matic sh -c "composer dump-autoload --ignore-platform-reqs"
+
+- Executa as migrations
+docker exec -ti app-matic sh -c "php artisan migrate"
+
+- Executa as migrations e seeds
+docker exec -ti app-matic sh -c "php artisan migrate --seed"
+
+- Popular as primeiras tabelas do sistema
+docker exec -ti app-matic sh -c "php artisan db:seed"
+
+- Executar um Seeder especifico
+docker exec -ti app-matic sh -c "php artisan db:seed --class=UserSeeder"
+
+- Atualizar as Migrations e popular as primeiras tabelas
+docker exec -ti app-matic sh -c "php artisan migrate:refresh --seed"
+
+- Criar storage link para armazenar os arquivos anexos
+docker exec -ti app-matic sh -c "php artisan storage:link"
+
+- Remover storage link
+docker exec -ti app-matic sh -c "rm -f storage"
+
+- Limpar cache de configuração
+docker exec -ti app-matic sh -c "php artisan config:clear"
+
+- Limpar cache de views
+docker exec -ti app-matic sh -c "php artisan view:clear"
+
+- Apresentar a versão do Framework (Laravel)
+docker exec -ti app-matic sh -c "php artisan --version"
+
+- Limpar Cache de Rotas do sistema
+docker exec -ti app-matic sh -c "php artisan route:cache"
+
+- Listar Rotas do sistema
+docker exec -ti app-matic sh -c "php artisan route:list"
+
+- Limpar Tudo
+php artisan route:clear && php artisan view:clear && php artisan config:clear && php artisan cache:clear && php artisan clear-compiled
+
+-- Executar comandos composer no servidor da internet
+php -d memory_limit=-1 /usr/local/bin/composer update
+
+u475338324
