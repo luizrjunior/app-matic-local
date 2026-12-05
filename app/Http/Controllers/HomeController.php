@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Http;
 
 class HomeController extends Controller
 {
+    const MESSAGE_INSERT_SUCCESS = "Cupom Não Fiscal Impresso com Sucesso!";
+
     public function index()
     {
         $nomeImpressora = Cookie::get('nomeImpressora');
@@ -38,8 +40,6 @@ class HomeController extends Controller
 
     public function salvar(Request $request)
     {
-        dd(env('API_APP_MATIC_APP_URL'));
-
         Cookie::queue('nomeImpressora', $request->nomeImpressora, 129600);
         Cookie::queue('nomeComputador', $request->nomeComputador, 129600);
         Cookie::queue('pessoaPaiId', $request->pessoaPaiId, 129600);
@@ -47,171 +47,232 @@ class HomeController extends Controller
         return redirect('/');
     }
 
-    public function buscar()
+    public function imprimir(Request $request)
     {
-        $response = Http::post(env('API_APP_MATIC_APP_URL') . '/app-tarefas/impressao-pendente', [
-            'pessoa_pai_id' => Cookie::get('pessoaPaiId')
-        ]);
+        $dados = json_decode($request->dadosImpressao, true);
 
-        dd($response->successful());
-
-        if ($response->successful()) {
-            $json = $response->json();
-            $impressao = $json->impressao;
-            $venda = $json->impressao->venda;
-
-            $this->imprimir($venda, $impressao);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return response()->json([
+                'message' => 'JSON inválido: ' . json_last_error_msg(),
+            ], 422);
         }
 
-        return redirect('/');
-    }
+        // Atalho: tudo que interessa está em $dados['impressao']
+        $impressao = $dados['impressao'] ?? [];
+        $venda = $impressao['venda'] ?? [];
+        $pessoa = $venda['pessoa_pai'] ?? [];
+        $criador = $venda['criador'] ?? [];
 
-    public function imprimir($venda, $impressao)
-    {
-        $atendente = $venda->criador->nome;
-        if ($venda->criador->nome_fantasia != "") {
-            $atendente = $venda->criador->nome_fantasia;
+        if (empty($venda)) {
+            return response()->json(['message' => 'Dados da venda ausentes.'], 422);
         }
 
-        $endereco = "";
-        if (!empty($venda->pessoa_pai->logradouro)) {
-            $endereco .= $venda->pessoa_pai->logradouro;
+        /* ---------------------------------------------------------------
+         | 1. Atendente
+         * --------------------------------------------------------------- */
+        $atendente = $criador['nome_fantasia'] ?? '';
+        if ($atendente === '' || $atendente === null) {
+            $atendente = $criador['nome'] ?? '';
         }
-        if (!empty($venda->pessoa_pai->numero)) {
-            $endereco .= " Nº " . $venda->pessoa_pai->numero;
+
+        /* ---------------------------------------------------------------
+         | 2. Endereço (montagem enxuta)
+         * --------------------------------------------------------------- */
+        $partes = [];
+
+        if (!empty($pessoa['logradouro'])) {
+            $partes[] = $pessoa['logradouro'];
         }
-        if (!empty($venda->pessoa_pai->bairro)) {
-            $endereco .= " - Bairro " . $venda->pessoa_pai->bairro;
+        if (!empty($pessoa['numero'])) {
+            $partes[] = 'Nº ' . $pessoa['numero'];
         }
-        if (!empty($venda->pessoa_pai->cidade_id)) {
-            $endereco .= " - Cidade " . $venda->pessoa_pai->cidade->nome;
-            $endereco .= "/" . $venda->pessoa_pai->cidade->uf;
-        } else {
-            if (!empty($venda->pessoa_pai->uf)) {
-                $endereco .= " - " . $venda->pessoa_pai->uf;
+        if (!empty($pessoa['bairro'])) {
+            $partes[] = 'Bairro ' . $pessoa['bairro'];
+        }
+
+        if (!empty($pessoa['cidade_id']) && !empty($pessoa['cidade']['nome'])) {
+            $cidade = $pessoa['cidade']['nome'];
+            if (!empty($pessoa['cidade']['uf'])) {
+                $cidade .= '/' . $pessoa['cidade']['uf'];
             }
+            $partes[] = 'Cidade ' . $cidade;
+        } elseif (!empty($pessoa['uf'])) {
+            $partes[] = $pessoa['uf'];
         }
-        if (!empty($venda->pessoa_pai->cep)) {
-            $endereco .= " - CEP " . $venda->pessoa_pai->cep;
+
+        if (!empty($pessoa['cep'])) {
+            $partes[] = 'CEP ' . $pessoa['cep'];
         }
-        $telefone = $venda->pessoa_pai->telefone;
-        $documentoIdentificador = "CPF: " . $venda->pessoa_pai->cpf;
-        if (!empty($venda->pessoa_pai->cnpj)) {
-            $documentoIdentificador = "CNPJ: " . $venda->pessoa_pai->cnpj;
+
+        $endereco = implode(' - ', $partes);
+
+        $telefone = $pessoa['telefone'] ?? '';
+
+        /* ---------------------------------------------------------------
+         | 3. Documento
+         * --------------------------------------------------------------- */
+        if (!empty($pessoa['cnpj'])) {
+            $documentoIdentificador = 'CNPJ: ' . $pessoa['cnpj'];
+        } elseif (!empty($pessoa['cpf'])) {
+            $documentoIdentificador = 'CPF: ' . $pessoa['cpf'];
+        } else {
+            $documentoIdentificador = '';
         }
-        $urlPictureLogo = retornaUrlImagem(2, $venda->pessoa_pai_id);
 
-        $connector = new WindowsPrintConnector('smb://luizrjunior/TM-T20');
-        $printer = new Printer($connector);
-        $tux = EscposImage::load($urlPictureLogo, false);
-        $printer->setJustification(Printer::JUSTIFY_CENTER);
-        $printer->bitImage($tux);
-        $printer->setTextSize(1, 1);
-        $printer->text(" \n");
-        $printer->text($endereco);
-        $printer->text(" \n");
-        $printer->text($telefone);
-        $printer->text(" \n");
-        $printer->text($documentoIdentificador);
-        $printer->text(" \n");
-        $printer->text("------------------------------------------------");
-        $printer->selectPrintMode(Printer::MODE_FONT_B);
-        $printer->setJustification(Printer::JUSTIFY_CENTER);
-        $printer->setTextSize(2, 2);
-        $printer->feed(2);
+        /* ---------------------------------------------------------------
+         | 4. Logo
+         * --------------------------------------------------------------- */
+        $urlPictureLogo = $pessoa['urlPictureLogo'];
 
-        $printer->selectPrintMode(Printer::MODE_FONT_B);
-        $printer->setJustification(Printer::JUSTIFY_CENTER);
-        $printer->setTextSize(2, 1);
-        $printer->text($venda->updated_at);
-        $printer->feed(1);
-        $printer->text('EXTRATO PARA SIMPLES CONFERÊNCIA');
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
-        $printer->text('QTDE/PRODUTO               PREÇO UN        TOTAL');
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
+        /* ---------------------------------------------------------------
+         | 5. Itens e totais (antes de imprimir, para checar erros)
+         * --------------------------------------------------------------- */
+        $itens = $venda['itens'] ?? [];
 
-        $items = !empty($venda->itens) ? $venda->itens : [];
+        $total = 0.0;
+        $linhasItens = [];
 
-        $total = 0;
+        foreach ($itens as $item) {
+            $descricao = $item['produto']['descricao'] ?? '';
+            $quantidade = (float)($item['quantidade'] ?? 0);
+            $valor = (float)($item['valor'] ?? 0);
+            $desconto = (float)($item['desconto'] ?? 0);
 
-        foreach ($items as $item) {
-            $letras = strlen(trim(substr($item->produto->descricao, 0, 22)));
-            $espacos = 28 - $letras;
-            $produto = str_pad(substr($item->produto->descricao, 0, 22), $espacos, " ");
-            $qtde = number_format($item->quantidade, 3, '.', '');
-            $preco = number_format($item->valor, 2, ',', '.');
-            $total_un = number_format($item->valor * $item->quantidade, 2, ',', '.');
-            $valorPuro = $item->valor;
-            if ($item->desconto > 0) {
-                $valorPuro = $item->valor - ($item->valor * ($item->desconto / 100));
-                $total_un = number_format(($item->valor - ($item->valor * ($item->desconto / 100))) * $item->quantidade, 2, ',', '.');
+            $valorUnitario = $desconto > 0
+                ? $valor - ($valor * ($desconto / 100))
+                : $valor;
+
+            $totalLinha = $valorUnitario * $quantidade;
+            $total += $totalLinha;
+
+            $letras = strlen(trim(substr($descricao, 0, 22)));
+            $espacos = max(1, 28 - $letras); // evita str_pad com tamanho inválido
+            $produto = str_pad(substr($descricao, 0, 22), $espacos, ' ');
+
+            $linhasItens[] = sprintf(
+                '%s %s (%s) --> %s',
+                number_format($quantidade, 3, '.', ''),
+                $produto,
+                number_format($valor, 2, ',', '.'),
+                number_format($totalLinha, 2, ',', '.')
+            );
+        }
+
+        $total_geral = number_format($total, 2, ',', '.');
+
+        /* ---------------------------------------------------------------
+         | 6. Impressão
+         * --------------------------------------------------------------- */
+        try {
+            $connector = new WindowsPrintConnector('smb://' . Cookie::get('nomeComputador') . '/' . Cookie::get('nomeImpressora'));
+            $printer = new Printer($connector);
+
+            try {
+                $tux = EscposImage::load($urlPictureLogo, false);
+                $printer->setJustification(Printer::JUSTIFY_CENTER);
+                $printer->bitImage($tux);
+            } catch (\Throwable $e) {
+                // Não impede a impressão do extrato se a logo falhar
+                \Log::warning('Falha ao carregar logo da impressora: ' . $e->getMessage());
+            }
+
+            $printer->setTextSize(1, 1);
+            $printer->text(" \n");
+            $printer->text($endereco);
+            $printer->text(" \n");
+            $printer->text($telefone);
+            $printer->text(" \n");
+            $printer->text($documentoIdentificador);
+            $printer->text(" \n");
+            $printer->text(str_repeat('-', 48));
+
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->setTextSize(2, 2);
+            $printer->feed(2);
+
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->setTextSize(2, 1);
+            $printer->text(date('d/m/Y H:i:s', strtotime($venda['updated_at'])));
+            $printer->feed(1);
+            $printer->text('EXTRATO PARA SIMPLES CONFERÊNCIA');
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_RIGHT);
+            $printer->selectPrintMode(Printer::MODE_FONT_A);
+            $printer->text(str_repeat('-', 48));
+            $printer->feed(1);
+            $printer->text('QTDE/PRODUTO               PREÇO UN        TOTAL');
+            $printer->feed(1);
+            $printer->text(str_repeat('-', 48));
+            $printer->feed(1);
+
+            foreach ($linhasItens as $linha) {
+                $printer->setJustification(Printer::JUSTIFY_RIGHT);
+                $printer->selectPrintMode(Printer::MODE_FONT_A);
+                $printer->text($linha);
+                $printer->feed(1);
             }
 
             $printer->setJustification(Printer::JUSTIFY_RIGHT);
             $printer->selectPrintMode(Printer::MODE_FONT_A);
-
-            $printer->text("{$qtde} {$produto} ({$preco}) --> {$total_un}");
+            $printer->text(str_repeat('-', 48));
             $printer->feed(1);
 
-            $total += ($valorPuro * $item->quantidade);
+            $printer->setJustification(Printer::JUSTIFY_RIGHT);
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setTextSize(2, 1);
+            $printer->text("TOTAL R$.: {$total_geral}");
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_RIGHT);
+            $printer->selectPrintMode(Printer::MODE_FONT_A);
+            $printer->text(str_repeat('-', 48));
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_LEFT);
+            $printer->selectPrintMode(Printer::MODE_FONT_A);
+            $printer->text("ATENDENTE:  {$atendente}");
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_RIGHT);
+            $printer->selectPrintMode(Printer::MODE_FONT_A);
+            $printer->text(str_repeat('-', 48));
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setTextSize(2, 1);
+            $printer->text('Agradecemos a preferência!');
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_RIGHT);
+            $printer->selectPrintMode(Printer::MODE_FONT_A);
+            $printer->text(str_repeat('-', 48));
+            $printer->feed(1);
+
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setTextSize(2, 1);
+            $printer->text('****DOCUMENTO NÃO FISCAL****');
+            $printer->feed(2);
+
+            $printer->cut();
+
+
+        } finally {
+            if (isset($printer)) {
+                $printer->close();
+            }
         }
 
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
+        return redirect('/finalizar/' . $impressao['id'])
+            ->with('success', self::MESSAGE_INSERT_SUCCESS);
+    }
 
-        $sub_total = number_format($total, 2, ',', '.');
-
-        $total_geral = $sub_total;
-
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_B);
-        $printer->setTextSize(2, 1);
-        $printer->text("TOTAL R$.: {$total_geral}");
-        $printer->feed(1);
-
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
-
-        $printer->setJustification(Printer::JUSTIFY_LEFT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("ATENDENTE:  {$atendente}");
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_CENTER);
-        $printer->selectPrintMode(Printer::MODE_FONT_B);
-        $printer->setTextSize(2, 1);
-        $printer->text("Agradecemos a preferência!");
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_RIGHT);
-        $printer->selectPrintMode(Printer::MODE_FONT_A);
-        $printer->text("------------------------------------------------");
-        $printer->feed(1);
-        $printer->setJustification(Printer::JUSTIFY_CENTER);
-        $printer->selectPrintMode(Printer::MODE_FONT_B);
-        $printer->setTextSize(2, 1);
-        $printer->text("****DOCUMENTO NÃO FISCAL****");
-        $printer->feed(2);
-        $printer->cut();
-        $printer->close();
-
-        Http::post('https://plataforma.appmatic.com.br/app-vendas/impressao-finalizada', [
-            'impressao_id' => $impressao->impressao_id
-        ]);
-
+    public function finalizar($impressao_id)
+    {
+        return view('finish', compact('impressao_id'));
     }
 }
