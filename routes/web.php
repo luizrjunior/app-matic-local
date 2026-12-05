@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\HomeController;
 
 /*
 |--------------------------------------------------------------------------
@@ -13,6 +14,9 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', [HomeController::class, 'index']);
+Route::get('/finalizar/{impressao_id}', [HomeController::class, 'finalizar']);
+
+Route::post('/salvar', [HomeController::class, 'salvar']);
+Route::post('/imprimir', [HomeController::class, 'imprimir']);
+
