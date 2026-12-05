@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
+
+use Illuminate\Http\Response;
 
 use Alves\Escpos\PrintConnectors\WindowsPrintConnector;
 use Alves\Escpos\CapabilityProfile;
@@ -14,22 +17,56 @@ use Illuminate\Support\Facades\Http;
 
 class HomeController extends Controller
 {
-    //
-    public function buscarImpressoesWeb()
+    public function index()
     {
-        $response = Http::post('https://api.exemplo.com/usuarios', [
-            'pessoa_pai_id' => 'João',
-            'email' => 'joao@exemplo.com',
-        ]);
+        $nomeImpressora = Cookie::get('nomeImpressora');
+        $nomeComputador = Cookie::get('nomeComputador');
+        $pessoaPaiId = Cookie::get('pessoaPaiId');
 
-        $venda = [];
-        if ($response->successful()) {
-            $venda = $response->json();
+        if (Cookie::has('nomeImpressora')) {
+            $nomeImpressora = Cookie::get('nomeImpressora');
         }
-        $this->onImprimir($venda);
+        if (Cookie::has('nomeComputador')) {
+            $nomeComputador = Cookie::get('nomeComputador');
+        }
+        if (Cookie::has('pessoaPaiId')) {
+            $pessoaPaiId = Cookie::get('pessoaPaiId');
+        }
+
+        return view('welcome', compact('nomeImpressora', 'nomeComputador', 'pessoaPaiId'));
     }
 
-    public function onImprimir($venda)
+    public function salvar(Request $request)
+    {
+        dd(env('API_APP_MATIC_APP_URL'));
+
+        Cookie::queue('nomeImpressora', $request->nomeImpressora, 129600);
+        Cookie::queue('nomeComputador', $request->nomeComputador, 129600);
+        Cookie::queue('pessoaPaiId', $request->pessoaPaiId, 129600);
+
+        return redirect('/');
+    }
+
+    public function buscar()
+    {
+        $response = Http::post(env('API_APP_MATIC_APP_URL') . '/app-tarefas/impressao-pendente', [
+            'pessoa_pai_id' => Cookie::get('pessoaPaiId')
+        ]);
+
+        dd($response->successful());
+
+        if ($response->successful()) {
+            $json = $response->json();
+            $impressao = $json->impressao;
+            $venda = $json->impressao->venda;
+
+            $this->imprimir($venda, $impressao);
+        }
+
+        return redirect('/');
+    }
+
+    public function imprimir($venda, $impressao)
     {
         $atendente = $venda->criador->nome;
         if ($venda->criador->nome_fantasia != "") {
@@ -171,5 +208,10 @@ class HomeController extends Controller
         $printer->feed(2);
         $printer->cut();
         $printer->close();
+
+        Http::post('https://plataforma.appmatic.com.br/app-vendas/impressao-finalizada', [
+            'impressao_id' => $impressao->impressao_id
+        ]);
+
     }
 }
