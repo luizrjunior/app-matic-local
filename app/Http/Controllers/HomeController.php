@@ -145,9 +145,7 @@ class HomeController extends Controller
             $totalLinha = $valorUnitario * $quantidade;
             $total += $totalLinha;
 
-            $letras = strlen(trim(substr($descricao, 0, 22)));
-            $espacos = max(1, 28 - $letras); // evita str_pad com tamanho inválido
-            $produto = str_pad(substr($descricao, 0, 22), $espacos, ' ');
+            $produto = str_pad(substr(mb_strtoupper($descricao), 0, 22), 22, ' ', STR_PAD_RIGHT);
 
             $linhasItens[] = sprintf(
                 '%s %s (%s) --> %s',
@@ -209,7 +207,7 @@ class HomeController extends Controller
             $printer->feed(1);
 
             foreach ($linhasItens as $linha) {
-                $printer->setJustification(Printer::JUSTIFY_RIGHT);
+                $printer->setJustification(Printer::JUSTIFY_LEFT);
                 $printer->selectPrintMode(Printer::MODE_FONT_A);
                 $printer->text($linha);
                 $printer->feed(1);
