@@ -68,6 +68,14 @@ class HomeController extends Controller
         }
 
         /* ---------------------------------------------------------------
+         | 1. Empresa
+         * --------------------------------------------------------------- */
+        $empresa = $pessoa['nome_fantasia'] ?? '';
+        if ($empresa === '' || $empresa === null) {
+            $empresa = $pessoa['nome'] ?? '';
+        }
+
+        /* ---------------------------------------------------------------
          | 1. Atendente
          * --------------------------------------------------------------- */
         $atendente = $criador['nome_fantasia'] ?? '';
@@ -173,6 +181,12 @@ class HomeController extends Controller
                 // Não impede a impressão do extrato se a logo falhar
                 \Log::warning('Falha ao carregar logo da impressora: ' . $e->getMessage());
             }
+
+            $printer->selectPrintMode(Printer::MODE_FONT_B);
+            $printer->setJustification(Printer::JUSTIFY_CENTER);
+            $printer->setTextSize(2, 2);
+            $printer->text($empresa);
+            $printer->feed(1);
 
             $printer->setTextSize(1, 1);
             $printer->text(" \n");
